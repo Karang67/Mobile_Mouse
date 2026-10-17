@@ -1,0 +1,66 @@
+<PreferenceScreen xmlns:android="http://schemas.android.com/apk/res/android"
+    xmlns:app="http://schemas.android.com/apk/res-auto">
+
+    <PreferenceCategory app:title="@string/pref_category_cursor">
+        <SeekBarPreference
+            app:key="pref_cursor_sensitivity"
+            app:title="@string/pref_cursor_sensitivity"
+            android:max="10"
+            app:min="1"
+            app:showSeekBarValue="true"
+            android:defaultValue="5" />
+
+        <SeekBarPreference
+            app:key="pref_pointer_accel"
+            app:title="@string/pref_pointer_accel"
+            android:max="10"
+            app:min="0"
+            app:showSeekBarValue="true"
+            android:defaultValue="4" />
+    </PreferenceCategory>
+
+    <PreferenceCategory app:title="@string/pref_category_scroll">
+        <SeekBarPreference
+            app:key="pref_scroll_speed"
+            app:title="@string/pref_scroll_speed"
+            android:max="10"
+            app:min="1"
+            app:showSeekBarValue="true"
+            android:defaultValue="6" />
+
+        <SwitchPreferenceCompat
+            app:key="pref_natural_scroll"
+            app:title="@string/pref_natural_scroll"
+            app:summary="@string/pref_natural_scroll_summary"
+            android:defaultValue="false" />
+
+        <SwitchPreferenceCompat
+            app:key="pref_horizontal_scroll"
+            app:title="@string/pref_horizontal_scroll"
+            android:defaultValue="true" />
+    </PreferenceCategory>
+
+    <PreferenceCategory app:title="@string/pref_category_haptics">
+        <SwitchPreferenceCompat
+            app:key="pref_haptics"
+            app:title="@string/pref_haptics"
+            app:summary="@string/pref_haptics_summary"
+            android:defaultValue="true" />
+
+        <SwitchPreferenceCompat
+            app:key="pref_two_finger_scroll"
+            app:title="@string/pref_two_finger_scroll"
+            android:defaultValue="true" />
+
+        <SwitchPreferenceCompat
+            app:key="pref_double_tap_drag"
+            app:title="@string/pref_double_tap_drag"
+            android:defaultValue="true" />
+
+        <SwitchPreferenceCompat
+            app:key="pref_three_finger_middle"
+            app:title="@string/pref_three_finger_middle"
+            android:defaultValue="true" />
+    </PreferenceCategory>
+
+</PreferenceScreen>

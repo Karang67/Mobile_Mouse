@@ -1,0 +1,25 @@
+{
+  "name": "mobile-touchpad-desktop-server",
+  "version": "1.0.0",
+  "description": "Desktop Companion Server for Mobile Touchpad Controller",
+  "main": "src/server.js",
+  "type": "module",
+  "scripts": {
+    "start": "node src/server.js",
+    "dev": "node --watch src/server.js"
+  },
+  "dependencies": {
+    "express": "^4.21.2",
+    "qrcode": "^1.5.4",
+    "ws": "^8.18.0"
+  },
+  "keywords": [
+    "touchpad",
+    "remote-mouse",
+    "trackpad",
+    "mobile-controller",
+    "presentation-remote"
+  ],
+  "author": "",
+  "license": "MIT"
+}

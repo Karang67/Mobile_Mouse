@@ -1,0 +1,103 @@
+<!DOCTYPE html>
+<html lang="en">
+<head>
+  <meta charset="UTF-8" />
+  <meta name="viewport" content="width=device-width, initial-scale=1.0" />
+  <title>Touchpad Controller — Desktop Server Dashboard</title>
+  <link rel="icon" type="image/png" href="favicon.png" />
+  <link rel="stylesheet" href="style.css" />
+  <link href="https://fonts.googleapis.com/css2?family=Plus+Jakarta+Sans:wght@400;500;600;700&display=swap" rel="stylesheet">
+</head>
+<body>
+  <div class="dashboard-container">
+    <header class="header">
+      <div class="brand">
+        <div class="logo-icon-wrapper">
+          <img src="logo.png" alt="Touchpad Controller Logo" class="brand-logo-img" />
+        </div>
+        <div>
+          <h1>Mobile Touchpad Controller</h1>
+          <p class="subtitle">Desktop Companion Server</p>
+        </div>
+      </div>
+      <div class="server-status">
+        <span class="status-indicator active"></span>
+        <span class="status-label">Server Running</span>
+      </div>
+    </header>
+
+    <main class="grid-layout">
+      <!-- Connection Card & QR Code -->
+      <section class="card qr-card">
+        <h2>Pair Your Phone</h2>
+        <p class="card-desc">Scan with mobile app or enter IP manually</p>
+        
+        <div class="qr-wrapper">
+          <img id="qr-image" src="" alt="Pairing QR Code" />
+        </div>
+
+        <div class="ip-info-box">
+          <div class="info-row">
+            <span class="info-label">Host Name:</span>
+            <span id="hostname" class="info-value">Loading...</span>
+          </div>
+          <div class="info-row">
+            <span class="info-label">Server IP:</span>
+            <span id="server-ip" class="info-value highlight">Loading...</span>
+          </div>
+          <div class="info-row">
+            <span class="info-label">Port:</span>
+            <span id="server-port" class="info-value">8765</span>
+          </div>
+          <div class="info-row">
+            <span class="info-label">Pairing PIN:</span>
+            <span class="pin-badge">
+              <span id="pin-code">----</span>
+              <button id="btn-regen-pin" title="Regenerate PIN">🔄</button>
+            </span>
+          </div>
+        </div>
+
+        <div style="margin-top: 16px; text-align: center;">
+          <a href="/download" download style="display: block; padding: 12px 18px; background: linear-gradient(135deg, #3B82F6, #2563EB); color: white; text-decoration: none; border-radius: 10px; font-weight: 600; font-size: 14px; box-shadow: 0 4px 14px rgba(37,99,235,0.35);">
+            📲 Download APK to Phone (v1.1)
+          </a>
+          <p style="margin-top: 8px; font-size: 11px; color: var(--text-muted);">Open this page on your phone browser to install directly</p>
+        </div>
+      </section>
+
+      <!-- Right Column: Connected Clients & Live Logs -->
+      <div class="right-column">
+        <!-- Connected Clients -->
+        <section class="card">
+          <div class="card-header-row">
+            <h2>Connected Mobile Devices</h2>
+            <span id="client-count-badge" class="counter-badge">0 Active</span>
+          </div>
+          <div id="clients-list" class="clients-list">
+            <p class="em what is your password
+            pty-state">No mobile devices connected yet.</p>
+          </div>
+        </section>
+
+        <!-- Live Event Stream -->
+        <section class="card">
+          <div class="card-header-row">
+            <h2>Live Event Stream</h2>
+            <span class="live-dot-pulse">● LIVE</span>
+          </div>
+          <div class="event-logs-container" id="event-logs">
+            <div class="log-item">
+              <span class="log-time">--:--:--</span>
+              <span class="log-type type-system">SYSTEM</span>
+              <span class="log-detail">Server ready and listening for events...</span>
+            </div>
+          </div>
+        </section>
+      </div>
+    </main>
+  </div>
+
+  <script src="app.js"></script>
+</body>
+</html>

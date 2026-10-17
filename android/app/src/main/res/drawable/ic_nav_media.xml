@@ -1,0 +1,14 @@
+<vector xmlns:android="http://schemas.android.com/apk/res/android"
+    android:width="24dp"
+    android:height="24dp"
+    android:viewportWidth="24"
+    android:viewportHeight="24">
+    <!-- Play Triangle -->
+    <path
+        android:fillColor="#FFFFFF"
+        android:pathData="M 6,5 L 14,12 L 6,19 Z" />
+    <!-- Pause Bars -->
+    <path
+        android:fillColor="#FFFFFF"
+        android:pathData="M 16,6 H 18 V 18 H 16 Z M 20,6 H 22 V 18 H 20 Z" />
+</vector>

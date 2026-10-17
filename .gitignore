@@ -1,0 +1,24 @@
+# Dependencies
+node_modules/
+.expo/
+
+# Build caches & outputs
+.gradle/
+build/
+**/build/
+android/.gradle/
+android/app/build/
+
+# Android Studio & IDE
+.idea/
+*.iml
+.vscode/
+
+# Local configuration
+local.properties
+android/local.properties
+
+# Logs & temp
+*.log
+.DS_Store
+Thumbs.db

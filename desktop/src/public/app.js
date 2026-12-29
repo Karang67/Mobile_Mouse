@@ -17,8 +17,10 @@ async function initDashboard() {
     hostnameEl.textContent = data.computerName;
     serverIpEl.textContent = data.primaryIp;
     serverPortEl.textContent = data.port;
-    pinCodeEl.textContent = data.pin;
-    qrImageEl.src = data.qrCode;
+    pinCodeEl.textContent = data.pin || 'HOST ONLY';
+    if (data.qrCode) {
+      qrImageEl.src = data.qrCode;
+    }
     clientCountEl.textContent = `${data.clientCount} Active`;
   } catch (err) {
     console.error('Failed to load server info:', err);
@@ -39,9 +41,9 @@ async function initDashboard() {
     }
   });
 
-  // Open WebSocket connection for live dashboard telemetry
+  // Open WebSocket connection for live dashboard telemetry (host PC only)
   const wsProtocol = window.location.protocol === 'https:' ? 'wss:' : 'ws:';
-  const ws = new WebSocket(`${wsProtocol}//${window.location.host}`);
+  const ws = new WebSocket(`${wsProtocol}//${window.location.host}/?role=dashboard`);
 
   ws.onmessage = (event) => {
     try {

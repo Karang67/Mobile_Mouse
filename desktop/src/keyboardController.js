@@ -1,8 +1,9 @@
-import { WindowsRobot } from './robot/windows.js';
-
 class KeyboardController {
   constructor(robot) {
-    this.robot = robot || new WindowsRobot();
+    if (!robot) {
+      throw new Error('KeyboardController requires a platform robot instance');
+    }
+    this.robot = robot;
     this.pressedKeys = new Set();
   }
 
@@ -44,7 +45,7 @@ class KeyboardController {
       this.keyDown(k);
     }
 
-    // 2. 50ms hold delay so Windows OS & target apps process modifier combination
+    // 2. 50ms hold delay so OS & target apps process modifier combination
     setTimeout(() => {
       // 3. Release all keys in reverse order
       for (let i = keys.length - 1; i >= 0; i--) {

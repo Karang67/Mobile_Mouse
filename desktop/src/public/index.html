@@ -5,6 +5,7 @@
   <meta name="viewport" content="width=device-width, initial-scale=1.0" />
   <title>Touchpad Controller — Desktop Server Dashboard</title>
   <link rel="icon" type="image/png" href="favicon.png" />
+  <link rel="manifest" href="manifest.webmanifest" />
   <link rel="stylesheet" href="style.css" />
   <link href="https://fonts.googleapis.com/css2?family=Plus+Jakarta+Sans:wght@400;500;600;700&display=swap" rel="stylesheet">
 </head>
@@ -58,11 +59,14 @@
           </div>
         </div>
 
-        <div style="margin-top: 16px; text-align: center;">
-          <a href="/download" download style="display: block; padding: 12px 18px; background: linear-gradient(135deg, #3B82F6, #2563EB); color: white; text-decoration: none; border-radius: 10px; font-weight: 600; font-size: 14px; box-shadow: 0 4px 14px rgba(37,99,235,0.35);">
-            📲 Download APK to Phone (v1.1)
+        <div style="margin-top: 16px; display: flex; flex-direction: column; gap: 10px; text-align: center;">
+          <a href="/remote.html" style="display: block; padding: 12px 18px; background: linear-gradient(135deg, #10B981, #059669); color: white; text-decoration: none; border-radius: 10px; font-weight: 600; font-size: 14px; box-shadow: 0 4px 14px rgba(16,185,129,0.3);">
+            🌐 Open Universal Web Remote (PWA)
           </a>
-          <p style="margin-top: 8px; font-size: 11px; color: var(--text-muted);">Open this page on your phone browser to install directly</p>
+          <a href="/download" download style="display: block; padding: 12px 18px; background: linear-gradient(135deg, #3B82F6, #2563EB); color: white; text-decoration: none; border-radius: 10px; font-weight: 600; font-size: 14px; box-shadow: 0 4px 14px rgba(37,99,235,0.35);">
+            📲 Download Android APK
+          </a>
+          <p style="margin-top: 2px; font-size: 11px; color: var(--text-muted);">Scan the QR code from any phone, tablet, or laptop browser</p>
         </div>
       </section>
 
@@ -75,8 +79,7 @@
             <span id="client-count-badge" class="counter-badge">0 Active</span>
           </div>
           <div id="clients-list" class="clients-list">
-            <p class="em what is your password
-            pty-state">No mobile devices connected yet.</p>
+            <p class="empty-state">No mobile devices connected yet.</p>
           </div>
         </section>
 

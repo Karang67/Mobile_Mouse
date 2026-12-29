@@ -165,11 +165,15 @@ class WindowsRobot {
         break;
       case 'next':
         this.sendCommand(`KEYTAP ${VK_MAP.media_next_track}`);
-        this.sendShortcut(['shift', 'n']); // YouTube next video
+        this.sendCommand(`KEYDOWN ${VK_MAP.shift}`);
+        this.sendCommand(`KEYTAP 0x4e`); // 'n' for YouTube next video
+        this.sendCommand(`KEYUP ${VK_MAP.shift}`);
         break;
       case 'prev':
         this.sendCommand(`KEYTAP ${VK_MAP.media_prev_track}`);
-        this.sendShortcut(['shift', 'p']); // YouTube prev video
+        this.sendCommand(`KEYDOWN ${VK_MAP.shift}`);
+        this.sendCommand(`KEYTAP 0x50`); // 'p' for YouTube prev video
+        this.sendCommand(`KEYUP ${VK_MAP.shift}`);
         break;
       case 'stop':
         this.sendCommand(`KEYTAP ${VK_MAP.media_stop}`);

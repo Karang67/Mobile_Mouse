@@ -1,0 +1,139 @@
+<!DOCTYPE html>
+<html lang="en">
+<head>
+  <meta charset="UTF-8" />
+  <meta name="viewport" content="width=device-width, initial-scale=1.0, maximum-scale=1.0, user-scalable=no" />
+  <meta name="theme-color" content="#0B0F19" />
+  <meta name="apple-mobile-web-app-capable" content="yes" />
+  <meta name="apple-mobile-web-app-status-bar-style" content="black-translucent" />
+  <title>Touchpad Controller — Web Remote</title>
+  <link rel="icon" type="image/png" href="/favicon.png" />
+  <link rel="apple-touch-icon" href="/logo.png" />
+  <link rel="manifest" href="/manifest.webmanifest" />
+  <link rel="stylesheet" href="/remote.css" />
+</head>
+<body>
+  <!-- Pairing Screen -->
+  <section id="pair-screen" class="pair-screen">
+    <div class="pair-card">
+      <img src="/logo.png" alt="Touchpad Controller" class="pair-logo" />
+      <h1>Touchpad Remote</h1>
+      <p id="server-subtitle" class="pair-subtitle">Connecting to desktop info…</p>
+
+      <form id="pair-form" class="pair-form">
+        <label for="pin-input">6-Digit Pairing PIN</label>
+        <input
+          id="pin-input"
+          type="text"
+          inputmode="numeric"
+          pattern="[0-9]*"
+          maxlength="6"
+          placeholder="••••••"
+          autocomplete="one-time-code"
+          required
+        />
+        <label for="device-name-input">Device Name</label>
+        <input id="device-name-input" type="text" maxlength="40" placeholder="My Phone / Tablet" />
+        <button id="btn-connect" type="submit" class="btn-primary">Connect Securely</button>
+        <p id="pair-error" class="pair-error" hidden></p>
+      </form>
+
+      <div class="pair-actions">
+        <a id="btn-apk-download" href="/download" class="btn-secondary" download>
+          Download Android APK
+        </a>
+        <button id="btn-install-pwa" type="button" class="btn-secondary" hidden>
+          Install App (PWA)
+        </button>
+      </div>
+      <p class="pair-hint">Works on iPhone, iPad, Android, Mac, Windows &amp; Linux browsers.</p>
+    </div>
+  </section>
+
+  <!-- Remote Control Screen -->
+  <main id="remote-screen" class="remote-screen" hidden>
+    <header class="remote-header">
+      <div class="remote-status">
+        <span class="dot connected"></span>
+        <span id="connected-host">Connected</span>
+        <span id="latency-badge" class="latency">— ms</span>
+      </div>
+      <button id="btn-disconnect" type="button" class="btn-ghost">Disconnect</button>
+    </header>
+
+    <nav class="tabs">
+      <button type="button" class="tab active" data-tab="touchpad">Touchpad</button>
+      <button type="button" class="tab" data-tab="keyboard">Keyboard</button>
+      <button type="button" class="tab" data-tab="media">Media</button>
+      <button type="button" class="tab" data-tab="slides">Slides</button>
+    </nav>
+
+    <!-- Touchpad Tab -->
+    <section id="tab-touchpad" class="tab-panel active">
+      <div class="pad-row">
+        <div id="touchpad-surface" class="touchpad-surface">
+          <span>1 finger move · Tap click · 2 fingers scroll</span>
+        </div>
+        <div id="scroll-strip" class="scroll-strip" title="Scroll">
+          <span>▲</span>
+          <span>▼</span>
+        </div>
+      </div>
+      <div class="mouse-buttons">
+        <button type="button" id="btn-left" class="mouse-btn">Left Click</button>
+        <button type="button" id="btn-lock" class="mouse-btn">Drag Lock</button>
+        <button type="button" id="btn-right" class="mouse-btn">Right Click</button>
+      </div>
+    </section>
+
+    <!-- Keyboard Tab -->
+    <section id="tab-keyboard" class="tab-panel">
+      <div class="text-send-row">
+        <input id="text-input" type="text" placeholder="Type text to send to desktop…" />
+        <button type="button" id="btn-send-text" class="btn-primary small">Send</button>
+      </div>
+      <div class="key-grid">
+        <button type="button" class="key-btn" data-key="escape">Esc</button>
+        <button type="button" class="key-btn" data-key="tab">Tab</button>
+        <button type="button" class="key-btn" data-key="backspace">⌫</button>
+        <button type="button" class="key-btn" data-key="enter">Enter</button>
+        <button type="button" class="key-btn" data-key="up">▲</button>
+        <button type="button" class="key-btn" data-key="down">▼</button>
+        <button type="button" class="key-btn" data-key="left">◄</button>
+        <button type="button" class="key-btn" data-key="right">►</button>
+      </div>
+      <div class="key-grid">
+        <button type="button" class="key-btn" data-shortcut="ctrl,c">Ctrl+C</button>
+        <button type="button" class="key-btn" data-shortcut="ctrl,v">Ctrl+V</button>
+        <button type="button" class="key-btn" data-shortcut="ctrl,z">Ctrl+Z</button>
+        <button type="button" class="key-btn" data-shortcut="ctrl,a">Ctrl+A</button>
+      </div>
+    </section>
+
+    <!-- Media Tab -->
+    <section id="tab-media" class="tab-panel">
+      <div class="media-grid">
+        <button type="button" class="media-btn" data-media="prev">⏮ Prev</button>
+        <button type="button" class="media-btn primary" data-media="play_pause">⏯ Play / Pause</button>
+        <button type="button" class="media-btn" data-media="next">Next ⏭</button>
+        <button type="button" class="media-btn" data-media="volume_down">🔉 Vol -</button>
+        <button type="button" class="media-btn" data-media="mute">🔇 Mute</button>
+        <button type="button" class="media-btn" data-media="volume_up">🔊 Vol +</button>
+      </div>
+    </section>
+
+    <!-- Slides Tab -->
+    <section id="tab-slides" class="tab-panel">
+      <div class="slides-grid">
+        <button type="button" class="slide-btn" data-slide="prev">◄ Prev Slide</button>
+        <button type="button" class="slide-btn primary" data-slide="next">Next Slide ►</button>
+        <button type="button" class="media-btn" data-slide="fullscreen">Start (F5)</button>
+        <button type="button" class="media-btn" data-slide="blank">Black (B)</button>
+        <button type="button" class="media-btn" data-slide="exit">Exit (Esc)</button>
+      </div>
+    </section>
+  </main>
+
+  <script src="/remote.js"></script>
+</body>
+</html>

@@ -38,6 +38,12 @@
             app:key="pref_horizontal_scroll"
             app:title="@string/pref_horizontal_scroll"
             android:defaultValue="true" />
+
+        <SwitchPreferenceCompat
+            app:key="pref_single_finger_edge_scroll"
+            app:title="@string/pref_single_finger_edge_scroll"
+            app:summary="@string/pref_single_finger_edge_scroll_summary"
+            android:defaultValue="true" />
     </PreferenceCategory>
 
     <PreferenceCategory app:title="@string/pref_category_haptics">

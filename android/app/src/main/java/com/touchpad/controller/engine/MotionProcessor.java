@@ -46,4 +46,19 @@ public class MotionProcessor {
 
         return new MotionResult(Math.round(outDx), Math.round(outDy));
     }
+
+    /**
+     * Calculates the physical pixel distance required to produce 1 scroll notch tick.
+     * Lower scroll speed setting = larger pixel distance (slower, more precise).
+     * Higher scroll speed setting = smaller pixel distance (faster).
+     */
+    public static float getScrollNotchDistance(float displayDensity, PreferencesManager prefs) {
+        float speed = prefs.getScrollSpeed();
+        // At speed 0.1: ~50dp per notch (ultra slow and precise)
+        // At speed 0.65: ~30dp per notch (tactile mouse wheel feel)
+        // At speed 1.0: ~18dp per notch (fast)
+        float dpDistance = 50.0f - (Math.max(0.1f, Math.min(1.0f, speed)) * 32.0f);
+        float density = displayDensity > 0.5f ? displayDensity : 2.5f;
+        return Math.max(16.0f, dpDistance) * density;
+    }
 }

@@ -188,6 +188,25 @@ public class ConnectDialog extends Dialog {
         btnMakeDiscoverable = findViewById(R.id.btn_make_discoverable);
         btnOpenBtSettings = findViewById(R.id.btn_open_bt_settings);
 
+        BluetoothController.BluetoothListener dialogBtListener = new BluetoothController.BluetoothListener() {
+            @Override
+            public void onBluetoothConnected(String deviceName, boolean isHid) {
+                refreshBtDevices();
+            }
+
+            @Override
+            public void onBluetoothDisconnected() {
+                refreshBtDevices();
+            }
+
+            @Override
+            public void onBluetoothStateChanged(String state) {
+                refreshBtDevices();
+            }
+        };
+        bt.addListener(dialogBtListener);
+        setOnDismissListener(dialog -> bt.removeListener(dialogBtListener));
+
         btAdapter = new BluetoothDeviceAdapter(btDeviceList, device -> {
             String name = getSafeDeviceName(device);
             Toast.makeText(getContext(), "Connecting to " + name + "...", Toast.LENGTH_SHORT).show();
@@ -197,12 +216,16 @@ public class ConnectDialog extends Dialog {
         rvBtDevices.setAdapter(btAdapter);
 
         if (btnRefreshBtDevices != null) {
-            btnRefreshBtDevices.setOnClickListener(v -> refreshBtDevices());
+            btnRefreshBtDevices.setOnClickListener(v -> {
+                Toast.makeText(getContext(), "Refreshing Bluetooth devices...", Toast.LENGTH_SHORT).show();
+                bt.initProfileProxy();
+                refreshBtDevices();
+            });
         }
 
         if (btnMakeDiscoverable != null) {
             btnMakeDiscoverable.setOnClickListener(v -> {
-                Toast.makeText(getContext(), "Phone is now discoverable. Search for it on the other phone/PC.", Toast.LENGTH_LONG).show();
+                Toast.makeText(getContext(), "Phone is discoverable. You can also connect from PC Bluetooth settings.", Toast.LENGTH_LONG).show();
                 bt.makeDiscoverable(getContext(), 120);
             });
         }

@@ -328,11 +328,22 @@ public class MainActivity extends AppCompatActivity implements WebSocketManager.
     @Override
     public void onBluetoothStateChanged(String state) {
         Log.d(TAG, "Bluetooth state: " + state);
+        runOnUiThread(() -> {
+            if (!bt.isConnected() && !ws.isConnected()) {
+                statusText.setText(state != null ? state : getString(R.string.disconnected));
+                if (state != null && state.toLowerCase().contains("connecting")) {
+                    statusDot.setBackgroundTintList(ContextCompat.getColorStateList(this, R.color.status_connecting));
+                } else if (state != null && (state.toLowerCase().contains("failed") || state.toLowerCase().contains("ready"))) {
+                    statusDot.setBackgroundTintList(ContextCompat.getColorStateList(this, R.color.status_disconnected));
+                }
+            }
+        });
     }
 
     @Override
     protected void onDestroy() {
         super.onDestroy();
+        bt.removeListener(this);
         // Do not disconnect if user is simply switching apps or rotating screen
         if (isFinishing() && !ConnectionService.isServiceRunning()) {
             ws.disconnect();

@@ -106,7 +106,7 @@ public class KeyboardFragment extends Fragment implements BluetoothController.Bl
         haptics = new HapticFeedbackHelper(requireContext(), prefs);
         ws = WebSocketManager.getInstance();
         bt = BluetoothController.getInstance(requireContext());
-        bt.setListener(this);
+        bt.addListener(this);
 
         initModeSwitcher(root);
 
@@ -800,6 +800,14 @@ public class KeyboardFragment extends Fragment implements BluetoothController.Bl
     public void onBluetoothStateChanged(String state) {
         if (getActivity() != null) {
             getActivity().runOnUiThread(this::updateConnectionUi);
+        }
+    }
+
+    @Override
+    public void onDestroyView() {
+        super.onDestroyView();
+        if (bt != null) {
+            bt.removeListener(this);
         }
     }
 }

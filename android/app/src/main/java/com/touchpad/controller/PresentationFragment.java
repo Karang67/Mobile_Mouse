@@ -4,6 +4,7 @@ import android.os.Bundle;
 import android.os.Handler;
 import android.os.Looper;
 import android.view.LayoutInflater;
+import android.view.MotionEvent;
 import android.view.View;
 import android.view.ViewGroup;
 import android.widget.Button;
@@ -53,8 +54,34 @@ public class PresentationFragment extends Fragment {
 
         setupTimer();
         setupPresentationButtons(root);
+        setupSwipeGestures(root);
 
         return root;
+    }
+
+    private void setupSwipeGestures(View root) {
+        android.view.GestureDetector gestureDetector = new android.view.GestureDetector(requireContext(),
+                new android.view.GestureDetector.SimpleOnGestureListener() {
+                    @Override
+                    public boolean onFling(MotionEvent e1, MotionEvent e2, float velocityX, float velocityY) {
+                        if (e1 == null || e2 == null) return false;
+                        float diffY = e2.getY() - e1.getY();
+                        float diffX = e2.getX() - e1.getX();
+                        if (Math.abs(diffY) > Math.abs(diffX)) {
+                            if (Math.abs(diffY) > 80 && Math.abs(velocityY) > 100) {
+                                if (diffY < 0) {
+                                    sendSlideAction("next"); // Swipe up -> next slide
+                                } else {
+                                    sendSlideAction("prev"); // Swipe down -> previous slide
+                                }
+                                return true;
+                            }
+                        }
+                        return false;
+                    }
+                });
+
+        root.setOnTouchListener((v, event) -> gestureDetector.onTouchEvent(event));
     }
 
     private void setupTimer() {
@@ -105,15 +132,17 @@ public class PresentationFragment extends Fragment {
         bindPresentationAction(root, R.id.btn_slide_white, "white");
     }
 
+    private void sendSlideAction(String action) {
+        haptics.heavy();
+        PresentationEventPacket packet = PresentationEventPacket.create(action);
+        if (ws.isConnected()) ws.sendPresentationEvent(packet);
+        if (bt.isConnected()) bt.sendPresentationEvent(packet);
+    }
+
     private void bindPresentationAction(View root, int viewId, String action) {
         Button btn = root.findViewById(viewId);
         if (btn != null) {
-            btn.setOnClickListener(v -> {
-                haptics.heavy();
-                PresentationEventPacket packet = PresentationEventPacket.create(action);
-                if (ws.isConnected()) ws.sendPresentationEvent(packet);
-                if (bt.isConnected()) bt.sendPresentationEvent(packet);
-            });
+            btn.setOnClickListener(v -> sendSlideAction(action));
         }
     }
 

@@ -16,6 +16,7 @@ public class PreferencesManager {
     private static final String PREF_HORIZONTAL_SCROLL = "pref_horizontal_scroll";
     private static final String PREF_HAPTICS = "pref_haptics";
     private static final String PREF_TWO_FINGER_SCROLL = "pref_two_finger_scroll";
+    private static final String PREF_SINGLE_FINGER_EDGE_SCROLL = "pref_single_finger_edge_scroll";
     private static final String PREF_DOUBLE_TAP_DRAG = "pref_double_tap_drag";
     private static final String PREF_THREE_FINGER_MIDDLE = "pref_three_finger_middle";
 
@@ -124,6 +125,18 @@ public class PreferencesManager {
         } catch (Exception e) {
             return true;
         }
+    }
+
+    public boolean isSingleFingerEdgeScroll() {
+        try {
+            return prefs.getBoolean(PREF_SINGLE_FINGER_EDGE_SCROLL, true);
+        } catch (Exception e) {
+            return true;
+        }
+    }
+
+    public void setSingleFingerEdgeScroll(boolean v) {
+        prefs.edit().putBoolean(PREF_SINGLE_FINGER_EDGE_SCROLL, v).apply();
     }
 
     public boolean isDoubleTapDrag() {

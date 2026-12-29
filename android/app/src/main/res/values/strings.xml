@@ -51,6 +51,8 @@
     <string name="pref_natural_scroll">Natural Scrolling</string>
     <string name="pref_natural_scroll_summary">Invert scroll direction like macOS</string>
     <string name="pref_horizontal_scroll">Horizontal Scrolling</string>
+    <string name="pref_single_finger_edge_scroll">Single-Finger Edge Scrolling</string>
+    <string name="pref_single_finger_edge_scroll_summary">Swipe up and down on the right edge with one finger to scroll slowly and precisely</string>
     <string name="pref_scroll_wheel">Virtual Scroll Strip</string>
 
     <string name="pref_category_haptics">Haptics &amp; Gestures</string>

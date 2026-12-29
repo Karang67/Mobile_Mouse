@@ -18,14 +18,13 @@
         app:layout_constraintTop_toTopOf="parent" />
 
     <!-- Dedicated 1-Finger Side Scroll Strip -->
-    <View
+    <com.touchpad.controller.views.VirtualScrollWheelView
         android:id="@+id/scroll_bar_view"
-        android:layout_width="28dp"
+        android:layout_width="32dp"
         android:layout_height="0dp"
         android:layout_marginTop="10dp"
         android:layout_marginEnd="10dp"
         android:layout_marginBottom="10dp"
-        android:background="@drawable/bg_touchpad"
         app:layout_constraintBottom_toTopOf="@id/scroll_guide"
         app:layout_constraintEnd_toEndOf="parent"
         app:layout_constraintTop_toTopOf="parent" />

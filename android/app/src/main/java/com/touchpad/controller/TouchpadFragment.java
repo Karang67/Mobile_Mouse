@@ -24,10 +24,11 @@ import com.touchpad.controller.network.BluetoothController;
 import com.touchpad.controller.network.WebSocketManager;
 import com.touchpad.controller.util.PreferencesManager;
 import com.touchpad.controller.views.TouchpadSurfaceView;
+import com.touchpad.controller.views.VirtualScrollWheelView;
 
 public class TouchpadFragment extends Fragment {
     private TouchpadSurfaceView touchpadSurface;
-    private View scrollBarView;
+    private VirtualScrollWheelView scrollBarView;
     private MaterialButton btnClickLock;
     private Button btnLeftClick;
     private Button btnRightClick;
@@ -37,10 +38,6 @@ public class TouchpadFragment extends Fragment {
     private PreferencesManager prefs;
     private WebSocketManager ws;
     private BluetoothController bt;
-
-    // Scrollbar strip state
-    private float lastScrollY = 0;
-    private float accumScrollDy = 0;
 
     @Nullable
     @Override
@@ -60,43 +57,10 @@ public class TouchpadFragment extends Fragment {
 
         setupClickLock();
         setupMouseButtons();
-        setupScrollBar();
 
         return root;
     }
 
-    private void setupScrollBar() {
-        scrollBarView.setOnTouchListener((v, event) -> {
-            switch (event.getActionMasked()) {
-                case MotionEvent.ACTION_DOWN:
-                    v.setPressed(true);
-                    lastScrollY = event.getY();
-                    accumScrollDy = 0;
-                    haptics.click();
-                    return true;
-
-                case MotionEvent.ACTION_MOVE:
-                    float currY = event.getY();
-                    float rawDy = currY - lastScrollY;
-                    lastScrollY = currY;
-
-                    MotionProcessor.MotionResult res = MotionProcessor.processScrollMotion(0, rawDy, prefs);
-                    accumScrollDy += res.dy;
-                    int step = Math.round(accumScrollDy);
-                    if (step != 0) {
-                        accumScrollDy -= step;
-                        dispatchMouse(MouseEventPacket.scroll(0, step));
-                    }
-                    return true;
-
-                case MotionEvent.ACTION_UP:
-                case MotionEvent.ACTION_CANCEL:
-                    v.setPressed(false);
-                    return true;
-            }
-            return true;
-        });
-    }
 
     private void dispatchMouse(MouseEventPacket packet) {
         if (ws.isConnected()) ws.sendMouseEvent(packet);

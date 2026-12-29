@@ -29,6 +29,7 @@ import java.util.ArrayList;
 import java.util.List;
 import java.util.Set;
 import java.util.UUID;
+import java.util.concurrent.CopyOnWriteArrayList;
 import java.util.concurrent.Executors;
 
 @SuppressLint("MissingPermission")
@@ -56,11 +57,13 @@ public class BluetoothController {
     private BluetoothHidDevice hidDevice;
     private BluetoothDevice connectedDevice;
     private BluetoothDevice lastConnectedDevice;
+    private BluetoothDevice pendingConnectDevice;
     private BluetoothSocket rfcommSocket;
     private OutputStream rfcommOutputStream;
-    private BluetoothListener listener;
+    private final List<BluetoothListener> listeners = new CopyOnWriteArrayList<>();
     private final Handler mainHandler = new Handler(Looper.getMainLooper());
     private final Gson gson = new Gson();
+    private Runnable connectRetryRunnable;
 
     private boolean isHidRegistered = false;
     private boolean isConnected = false;
@@ -174,8 +177,60 @@ public class BluetoothController {
         return instance;
     }
 
+    public void addListener(BluetoothListener listener) {
+        if (listener != null && !listeners.contains(listener)) {
+            listeners.add(listener);
+        }
+    }
+
+    public void removeListener(BluetoothListener listener) {
+        if (listener != null) {
+            listeners.remove(listener);
+        }
+    }
+
     public void setListener(BluetoothListener listener) {
-        this.listener = listener;
+        addListener(listener);
+    }
+
+    private void notifyConnected(String deviceName, boolean isHid) {
+        mainHandler.post(() -> {
+            for (BluetoothListener l : listeners) {
+                try {
+                    l.onBluetoothConnected(deviceName, isHid);
+                } catch (Exception e) {
+                    Log.e(TAG, "Error in onBluetoothConnected: " + e.getMessage());
+                }
+            }
+        });
+    }
+
+    private void notifyDisconnected() {
+        mainHandler.post(() -> {
+            for (BluetoothListener l : listeners) {
+                try {
+                    l.onBluetoothDisconnected();
+                } catch (Exception e) {
+                    Log.e(TAG, "Error in onBluetoothDisconnected: " + e.getMessage());
+                }
+            }
+        });
+    }
+
+    private void notifyStateChanged(String state) {
+        mainHandler.post(() -> {
+            for (BluetoothListener l : listeners) {
+                try {
+                    l.onBluetoothStateChanged(state);
+                } catch (Exception e) {
+                    Log.e(TAG, "Error in onBluetoothStateChanged: " + e.getMessage());
+                }
+            }
+        });
+    }
+
+    public BluetoothDevice getLastConnectedDevice() {
+        return lastConnectedDevice;
     }
 
     public boolean isBluetoothSupported() {
@@ -216,7 +271,12 @@ public class BluetoothController {
 
     public void initProfileProxy() {
         if (bluetoothAdapter == null || !bluetoothAdapter.isEnabled() || Build.VERSION.SDK_INT < Build.VERSION_CODES.P) return;
-        if (hidDevice != null && isHidRegistered) return;
+        if (hidDevice != null) {
+            if (!isHidRegistered) {
+                registerHidApp();
+            }
+            return;
+        }
 
         try {
             bluetoothAdapter.getProfileProxy(appContext, new BluetoothProfile.ServiceListener() {
@@ -265,9 +325,7 @@ public class BluetoothController {
                         int bondState = intent.getIntExtra(BluetoothDevice.EXTRA_BOND_STATE, BluetoothDevice.BOND_NONE);
                         if (bondState == BluetoothDevice.BOND_BONDED) {
                             Log.d(TAG, "Device bonded");
-                            if (listener != null) {
-                                listener.onBluetoothStateChanged("New device paired");
-                            }
+                            notifyStateChanged("New device paired");
                         }
                     }
                 }
@@ -278,14 +336,27 @@ public class BluetoothController {
         }
     }
 
-    public void reRegisterHidApp() {
-        if (hidDevice != null && Build.VERSION.SDK_INT >= Build.VERSION_CODES.P) {
-            try {
-                hidDevice.unregisterApp();
-            } catch (Exception ignored) {}
-            isHidRegistered = false;
+    public void forceResetHidRegistration(Runnable onComplete) {
+        if (Build.VERSION.SDK_INT < Build.VERSION_CODES.P || hidDevice == null) {
+            if (onComplete != null) onComplete.run();
+            return;
         }
-        initProfileProxy();
+        try {
+            Log.d(TAG, "forceResetHidRegistration: unregistering App...");
+            hidDevice.unregisterApp();
+        } catch (Exception ignored) {}
+        isHidRegistered = false;
+
+        mainHandler.postDelayed(() -> {
+            registerHidApp();
+            if (onComplete != null) {
+                mainHandler.postDelayed(onComplete, 400);
+            }
+        }, 350);
+    }
+
+    public void reRegisterHidApp() {
+        forceResetHidRegistration(null);
     }
 
     public void makeDiscoverable(Context context, int durationSeconds) {
@@ -408,159 +479,225 @@ public class BluetoothController {
                 HID_REPORT_DESCRIPTOR
         );
 
-        hidDevice.registerApp(sdp, null, null, Executors.newSingleThreadExecutor(), new BluetoothHidDevice.Callback() {
-            @Override
-            public void onAppStatusChanged(BluetoothDevice pluggedDevice, boolean registered) {
-                isHidRegistered = registered;
-                Log.d(TAG, "HID App registered: " + registered + ", pluggedDevice: " + pluggedDevice);
-                if (registered && pluggedDevice != null) {
-                    cancelAutoReconnect();
-                    connectedDevice = pluggedDevice;
-                    lastConnectedDevice = pluggedDevice;
-                    isConnected = true;
-                    mainHandler.post(() -> {
-                        if (listener != null) listener.onBluetoothConnected(pluggedDevice.getName(), true);
-                    });
-                }
-            }
-
-            @Override
-            public void onConnectionStateChanged(BluetoothDevice device, int state) {
-                Log.d(TAG, "onConnectionStateChanged device=" + (device != null ? device.getName() : "null") + " state=" + state);
-                if (state == BluetoothProfile.STATE_CONNECTED) {
-                    cancelAutoReconnect();
-                    userInitiatedDisconnect = false;
-                    connectedDevice = device;
-                    lastConnectedDevice = device;
-                    isConnected = true;
-                    mainHandler.post(() -> {
-                        if (listener != null) listener.onBluetoothConnected(device.getName(), true);
-                    });
-                } else if (state == BluetoothProfile.STATE_DISCONNECTED) {
-                    if (connectedDevice == null || (device != null && device.equals(connectedDevice))) {
-                        connectedDevice = null;
-                        isConnected = false;
-                        mainHandler.post(() -> {
-                            if (listener != null) listener.onBluetoothDisconnected();
-                        });
-                        if (!userInitiatedDisconnect) {
-                            handleAutoReconnect();
+        try {
+            boolean regSuccess = hidDevice.registerApp(sdp, null, null, Executors.newSingleThreadExecutor(), new BluetoothHidDevice.Callback() {
+                @Override
+                public void onAppStatusChanged(BluetoothDevice pluggedDevice, boolean registered) {
+                    isHidRegistered = registered;
+                    Log.d(TAG, "HID App registered: " + registered + ", pluggedDevice: " + pluggedDevice);
+                    if (registered) {
+                        BluetoothDevice pending = pendingConnectDevice;
+                        pendingConnectDevice = null;
+                        if (pending != null && !isConnected) {
+                            Log.d(TAG, "Registration ready; executing pending connect to " + pending.getName());
+                            mainHandler.postDelayed(() -> doConnect(pending, 1), 300);
+                        } else if (pluggedDevice != null) {
+                            cancelAutoReconnect();
+                            cancelConnectRetry();
+                            connectedDevice = pluggedDevice;
+                            lastConnectedDevice = pluggedDevice;
+                            isConnected = true;
+                            notifyConnected(pluggedDevice.getName(), true);
                         }
                     }
-                } else if (state == BluetoothProfile.STATE_CONNECTING) {
-                    mainHandler.post(() -> {
-                        if (listener != null) listener.onBluetoothStateChanged("Connecting...");
-                    });
-                } else if (state == BluetoothProfile.STATE_DISCONNECTING) {
-                    mainHandler.post(() -> {
-                        if (listener != null) listener.onBluetoothStateChanged("Disconnecting...");
-                    });
                 }
-            }
 
-            @Override
-            public void onGetReport(BluetoothDevice device, byte type, byte id, int bufferSize) {
-                if (hidDevice == null || Build.VERSION.SDK_INT < Build.VERSION_CODES.P) return;
-                byte[] data;
-                if (id == 1) { // Mouse report
-                    data = new byte[]{0, 0, 0, 0};
-                } else if (id == 2) { // Keyboard report
-                    data = new byte[]{0, 0, 0, 0, 0, 0, 0, 0};
-                } else if (id == 3) { // Media report
-                    data = new byte[]{0, 0};
-                } else {
-                    hidDevice.reportError(device, BluetoothHidDevice.ERROR_RSP_UNSUPPORTED_REQ);
-                    return;
+                @Override
+                public void onConnectionStateChanged(BluetoothDevice device, int state) {
+                    Log.d(TAG, "onConnectionStateChanged device=" + (device != null ? device.getName() : "null") + " state=" + state);
+                    if (state == BluetoothProfile.STATE_CONNECTED) {
+                        cancelAutoReconnect();
+                        cancelConnectRetry();
+                        userInitiatedDisconnect = false;
+                        connectedDevice = device;
+                        lastConnectedDevice = device;
+                        isConnected = true;
+                        notifyConnected(device != null ? device.getName() : "Host Device", true);
+                    } else if (state == BluetoothProfile.STATE_DISCONNECTED) {
+                        boolean wasCurrent = (connectedDevice != null && device != null && device.equals(connectedDevice)) || isConnected;
+                        if (wasCurrent || connectedDevice == null) {
+                            connectedDevice = null;
+                            isConnected = false;
+                            notifyDisconnected();
+                            if (!userInitiatedDisconnect) {
+                                handleAutoReconnect();
+                            }
+                        }
+                    } else if (state == BluetoothProfile.STATE_CONNECTING) {
+                        notifyStateChanged("Connecting...");
+                    } else if (state == BluetoothProfile.STATE_DISCONNECTING) {
+                        notifyStateChanged("Disconnecting...");
+                    }
                 }
-                hidDevice.replyReport(device, type, id, data);
-            }
 
-            @Override
-            public void onSetReport(BluetoothDevice device, byte type, byte id, byte[] data) {
-                if (hidDevice != null && Build.VERSION.SDK_INT >= Build.VERSION_CODES.P) {
-                    hidDevice.reportError(device, BluetoothHidDevice.ERROR_RSP_SUCCESS);
+                @Override
+                public void onGetReport(BluetoothDevice device, byte type, byte id, int bufferSize) {
+                    if (hidDevice == null || Build.VERSION.SDK_INT < Build.VERSION_CODES.P) return;
+                    byte[] data;
+                    if (id == 1) { // Mouse report
+                        data = new byte[]{0, 0, 0, 0};
+                    } else if (id == 2) { // Keyboard report
+                        data = new byte[]{0, 0, 0, 0, 0, 0, 0, 0};
+                    } else if (id == 3) { // Media report
+                        data = new byte[]{0, 0};
+                    } else {
+                        hidDevice.reportError(device, BluetoothHidDevice.ERROR_RSP_UNSUPPORTED_REQ);
+                        return;
+                    }
+                    hidDevice.replyReport(device, type, id, data);
                 }
-            }
 
-            @Override
-            public void onSetProtocol(BluetoothDevice device, byte protocol) {
-                if (hidDevice != null && Build.VERSION.SDK_INT >= Build.VERSION_CODES.P) {
-                    hidDevice.reportError(device, BluetoothHidDevice.ERROR_RSP_SUCCESS);
+                @Override
+                public void onSetReport(BluetoothDevice device, byte type, byte id, byte[] data) {
+                    if (hidDevice != null && Build.VERSION.SDK_INT >= Build.VERSION_CODES.P) {
+                        hidDevice.reportError(device, BluetoothHidDevice.ERROR_RSP_SUCCESS);
+                    }
                 }
-            }
 
-            @Override
-            public void onVirtualCableUnplug(BluetoothDevice device) {
-                disconnect(false);
-            }
-        });
+                @Override
+                public void onSetProtocol(BluetoothDevice device, byte protocol) {
+                    if (hidDevice != null && Build.VERSION.SDK_INT >= Build.VERSION_CODES.P) {
+                        hidDevice.reportError(device, BluetoothHidDevice.ERROR_RSP_SUCCESS);
+                    }
+                }
+
+                @Override
+                public void onVirtualCableUnplug(BluetoothDevice device) {
+                    disconnect(false);
+                }
+            });
+            Log.d(TAG, "registerApp call returned: " + regSuccess);
+        } catch (Exception e) {
+            Log.e(TAG, "registerApp error: " + e.getMessage());
+        }
+    }
+
+    private void cancelConnectRetry() {
+        if (connectRetryRunnable != null) {
+            mainHandler.removeCallbacks(connectRetryRunnable);
+            connectRetryRunnable = null;
+        }
     }
 
     public void connectToDevice(BluetoothDevice device) {
         if (device == null) return;
         userInitiatedDisconnect = false;
         cancelAutoReconnect();
+        cancelConnectRetry();
         lastConnectedDevice = device;
 
-        if (listener != null) {
-            String name = device.getName();
-            listener.onBluetoothStateChanged("Connecting to " + (name != null ? name : "device") + "...");
-        }
+        String name = device.getName();
+        notifyStateChanged("Connecting to " + (name != null ? name : "device") + "...");
 
         // Check if there is an active connection to another device
-        boolean hasActiveConnection = isConnected || connectedDevice != null;
+        boolean hasOtherActive = false;
+        if (isConnected && connectedDevice != null && !connectedDevice.equals(device)) {
+            hasOtherActive = true;
+        }
         if (hidDevice != null && Build.VERSION.SDK_INT >= Build.VERSION_CODES.P) {
             try {
                 List<BluetoothDevice> connected = hidDevice.getConnectedDevices();
-                if (connected != null && !connected.isEmpty()) {
-                    hasActiveConnection = true;
+                if (connected != null) {
+                    for (BluetoothDevice d : connected) {
+                        if (!d.equals(device)) {
+                            hasOtherActive = true;
+                            try { hidDevice.disconnect(d); } catch (Exception ignored) {}
+                        }
+                    }
                 }
             } catch (Exception ignored) {}
         }
 
-        if (hasActiveConnection) {
-            Log.d(TAG, "Active device detected. Disconnecting previous connection cleanly before switching...");
+        if (hasOtherActive) {
+            Log.d(TAG, "Active different device detected. Disconnecting other device cleanly before switching...");
             disconnect(false);
-            // Allow 450ms for Bluetooth L2CAP channel teardown
-            mainHandler.postDelayed(() -> doConnect(device), 450);
+            mainHandler.postDelayed(() -> doConnect(device, 1), 600);
         } else {
-            doConnect(device);
+            doConnect(device, 1);
         }
     }
 
-    private void doConnect(BluetoothDevice device) {
+    private void doConnect(BluetoothDevice device, int attempt) {
         if (device == null) return;
+        cancelConnectRetry();
         lastConnectedDevice = device;
 
-        if (Build.VERSION.SDK_INT >= Build.VERSION_CODES.P) {
-            if (hidDevice == null || !isHidRegistered) {
-                initProfileProxy();
-            }
-
-            if (hidDevice != null && isHidRegistered) {
-                try {
-                    boolean success = hidDevice.connect(device);
-                    Log.d(TAG, "hidDevice.connect returned: " + success);
-                    if (!success) {
-                        // The Bluetooth stack may still be finalizing teardown of the previous socket. Retry once.
-                        mainHandler.postDelayed(() -> {
-                            if (!isConnected && hidDevice != null) {
-                                boolean retry = hidDevice.connect(device);
-                                Log.d(TAG, "hidDevice.connect retry returned: " + retry);
-                                if (!retry && listener != null) {
-                                    listener.onBluetoothStateChanged("Connection failed. Make sure host is paired and ready.");
-                                }
-                            }
-                        }, 650);
-                    }
-                    return;
-                } catch (Exception e) {
-                    Log.e(TAG, "hidDevice.connect error: " + e.getMessage());
-                }
-            }
+        if (isConnected && connectedDevice != null && connectedDevice.equals(device)) {
+            Log.d(TAG, "Already connected to " + device.getName());
+            notifyConnected(device.getName(), true);
+            return;
         }
 
-        // RFCOMM socket fallback
+        if (Build.VERSION.SDK_INT >= Build.VERSION_CODES.P) {
+            if (hidDevice == null) {
+                Log.d(TAG, "hidDevice is null. Initializing profile proxy and queuing connection...");
+                pendingConnectDevice = device;
+                initProfileProxy();
+                notifyStateChanged("Initializing Bluetooth HID Profile...");
+                connectRetryRunnable = () -> {
+                    if (!isConnected && attempt <= 3) {
+                        doConnect(device, attempt + 1);
+                    }
+                };
+                mainHandler.postDelayed(connectRetryRunnable, 2000);
+                return;
+            }
+
+            if (!isHidRegistered) {
+                Log.d(TAG, "HID app not registered yet. Registering and queuing connection...");
+                pendingConnectDevice = device;
+                registerHidApp();
+                notifyStateChanged("Registering HID Service...");
+                connectRetryRunnable = () -> {
+                    if (!isConnected && attempt <= 3) {
+                        doConnect(device, attempt + 1);
+                    }
+                };
+                mainHandler.postDelayed(connectRetryRunnable, 1500);
+                return;
+            }
+
+            try {
+                Log.d(TAG, "Attempting hidDevice.connect to " + device.getName() + " [attempt " + attempt + "]");
+                boolean success = hidDevice.connect(device);
+                Log.d(TAG, "hidDevice.connect returned: " + success);
+
+                if (success) {
+                    notifyStateChanged("Connecting to " + (device.getName() != null ? device.getName() : "Host") + "...");
+                    connectRetryRunnable = () -> {
+                        if (!isConnected && attempt < 3) {
+                            Log.d(TAG, "Watchdog timeout on attempt " + attempt + ", retrying connection...");
+                            doConnect(device, attempt + 1);
+                        } else if (!isConnected) {
+                            notifyStateChanged("Ready. You can also tap Connect on your PC's Bluetooth.");
+                        }
+                    };
+                    mainHandler.postDelayed(connectRetryRunnable, 4500);
+                    return;
+                } else {
+                    // hidDevice.connect returned false (stack teardown or busy)
+                    if (attempt == 1) {
+                        notifyStateChanged("Re-opening Bluetooth channel (retrying)...");
+                        connectRetryRunnable = () -> doConnect(device, 2);
+                        mainHandler.postDelayed(connectRetryRunnable, 800);
+                    } else if (attempt == 2) {
+                        notifyStateChanged("Resetting Bluetooth HID channel...");
+                        forceResetHidRegistration(() -> {
+                            connectRetryRunnable = () -> doConnect(device, 3);
+                            mainHandler.postDelayed(connectRetryRunnable, 500);
+                        });
+                    } else {
+                        notifyStateChanged("Ready. Tap Connect on your PC or tap device to retry.");
+                    }
+                    return;
+                }
+            } catch (Exception e) {
+                Log.e(TAG, "hidDevice.connect exception: " + e.getMessage());
+            }
+            return;
+        }
+
+        // RFCOMM socket fallback (Legacy Android < Pie)
         Executors.newSingleThreadExecutor().execute(() -> {
             try {
                 if (rfcommSocket != null) {
@@ -572,15 +709,11 @@ public class BluetoothController {
                 connectedDevice = device;
                 lastConnectedDevice = device;
                 isConnected = true;
-                mainHandler.post(() -> {
-                    if (listener != null) listener.onBluetoothConnected(device.getName(), false);
-                });
+                notifyConnected(device.getName(), false);
             } catch (Exception e) {
                 Log.e(TAG, "RFCOMM connect failed: " + e.getMessage());
                 disconnect(false);
-                if (listener != null) {
-                    mainHandler.post(() -> listener.onBluetoothStateChanged("Connection failed"));
-                }
+                notifyStateChanged("Connection failed");
             }
         });
     }
@@ -592,6 +725,8 @@ public class BluetoothController {
     public void disconnect(boolean userInitiated) {
         this.userInitiatedDisconnect = userInitiated;
         cancelAutoReconnect();
+        cancelConnectRetry();
+        pendingConnectDevice = null;
 
         if (hidDevice != null && Build.VERSION.SDK_INT >= Build.VERSION_CODES.P) {
             try {
@@ -618,9 +753,7 @@ public class BluetoothController {
         }
         isConnected = false;
         connectedDevice = null;
-        if (listener != null) {
-            mainHandler.post(() -> listener.onBluetoothDisconnected());
-        }
+        notifyDisconnected();
     }
 
     // Direct Mouse dispatch over Bluetooth HID or RFCOMM

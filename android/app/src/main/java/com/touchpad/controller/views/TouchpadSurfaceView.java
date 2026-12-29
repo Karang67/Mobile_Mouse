@@ -39,7 +39,11 @@ public class TouchpadSurfaceView extends View {
     private boolean isClickLocked = false;
     private boolean isAwaitingDoubleTapDrag = false;
     private boolean isTwoFingerScrolling = false;
+    private boolean isEdgeScrolling = false;
     private float lastTwoFingerX, lastTwoFingerY;
+    private float accumScrollDy = 0f;
+    private float accumScrollDx = 0f;
+    private float displayDensity = 1f;
 
     private final Handler tapHandler = new Handler(Looper.getMainLooper());
     private Runnable pendingSingleTapRunnable;
@@ -51,6 +55,9 @@ public class TouchpadSurfaceView extends View {
     private Paint touchPaint;
     private Paint gridPaint;
     private Paint textPaint;
+    private Paint edgeTrackPaint;
+    private Paint edgeThumbPaint;
+    private Paint edgeIconPaint;
 
     public TouchpadSurfaceView(Context context) {
         super(context);
@@ -67,6 +74,7 @@ public class TouchpadSurfaceView extends View {
         haptics = new HapticFeedbackHelper(context, prefs);
         ws = WebSocketManager.getInstance();
         bt = BluetoothController.getInstance(context);
+        displayDensity = getResources().getDisplayMetrics().density;
 
         touchPaint = new Paint(Paint.ANTI_ALIAS_FLAG);
         touchPaint.setColor(ContextCompat.getColor(context, R.color.accent_blue));
@@ -83,6 +91,22 @@ public class TouchpadSurfaceView extends View {
         textPaint.setTextSize(32f);
         textPaint.setTextAlign(Paint.Align.CENTER);
         textPaint.setAlpha(120);
+
+        edgeTrackPaint = new Paint(Paint.ANTI_ALIAS_FLAG);
+        edgeTrackPaint.setColor(ContextCompat.getColor(context, R.color.accent_blue));
+        edgeTrackPaint.setStyle(Paint.Style.STROKE);
+        edgeTrackPaint.setStrokeWidth(1.5f * displayDensity);
+        edgeTrackPaint.setAlpha(50);
+
+        edgeThumbPaint = new Paint(Paint.ANTI_ALIAS_FLAG);
+        edgeThumbPaint.setColor(ContextCompat.getColor(context, R.color.accent_blue));
+        edgeThumbPaint.setStyle(Paint.Style.FILL);
+
+        edgeIconPaint = new Paint(Paint.ANTI_ALIAS_FLAG);
+        edgeIconPaint.setColor(ContextCompat.getColor(context, R.color.bg_primary));
+        edgeIconPaint.setTextSize(11f * displayDensity);
+        edgeIconPaint.setTextAlign(Paint.Align.CENTER);
+        edgeIconPaint.setFakeBoldText(true);
     }
 
     public void setClickLocked(boolean locked) {
@@ -128,6 +152,41 @@ public class TouchpadSurfaceView extends View {
             canvas.drawText(stats, w * 0.5f, 50, textPaint);
         }
 
+        // Draw subtle single-finger right-edge scroll zone guide
+        if (prefs.isSingleFingerEdgeScroll()) {
+            float edgeWidth = Math.max(38f * displayDensity, w * 0.16f);
+            float edgeX = w - edgeWidth;
+
+            if (isEdgeScrolling) {
+                // Active glow background for edge scroll area
+                edgeThumbPaint.setAlpha(35);
+                canvas.drawRect(edgeX, 0, w, h, edgeThumbPaint);
+
+                // Vertical accent track line
+                edgeTrackPaint.setAlpha(200);
+                edgeTrackPaint.setStrokeWidth(3f * displayDensity);
+                canvas.drawLine(edgeX, 10 * displayDensity, edgeX, h - 10 * displayDensity, edgeTrackPaint);
+
+                // Slider thumb pill following user's finger Y
+                float thumbY = Math.max(30 * displayDensity, Math.min(h - 30 * displayDensity, touchIndicatorY));
+                edgeThumbPaint.setAlpha(240);
+                canvas.drawRoundRect(edgeX + 6 * displayDensity, thumbY - 24 * displayDensity,
+                        w - 6 * displayDensity, thumbY + 24 * displayDensity,
+                        10 * displayDensity, 10 * displayDensity, edgeThumbPaint);
+
+                // Up / down chevron indicators
+                edgeIconPaint.setAlpha(255);
+                edgeIconPaint.setColor(ContextCompat.getColor(getContext(), R.color.bg_primary));
+                canvas.drawText("▲", edgeX + edgeWidth / 2f, thumbY - 5 * displayDensity, edgeIconPaint);
+                canvas.drawText("▼", edgeX + edgeWidth / 2f, thumbY + 16 * displayDensity, edgeIconPaint);
+            } else {
+                // Idle subtle edge guideline
+                edgeTrackPaint.setAlpha(40);
+                edgeTrackPaint.setStrokeWidth(1.5f * displayDensity);
+                canvas.drawLine(edgeX, 20 * displayDensity, edgeX, h - 20 * displayDensity, edgeTrackPaint);
+            }
+        }
+
         // Touch feedback circle
         if (isTouching && touchIndicatorX >= 0) {
             touchPaint.setStyle(Paint.Style.STROKE);
@@ -158,23 +217,39 @@ public class TouchpadSurfaceView extends View {
                 lastY = startY;
                 accumDx = 0f;
                 accumDy = 0f;
+                accumScrollDy = 0f;
+                accumScrollDx = 0f;
                 touchIndicatorX = startX;
                 touchIndicatorY = startY;
-                invalidate();
 
-                long sinceLastTap = touchStartTime - lastTapTime;
-                if (prefs.isDoubleTapDrag() && sinceLastTap <= DOUBLE_TAP_TIMEOUT_MS) {
-                    isAwaitingDoubleTapDrag = true;
-                    cancelPendingSingleTap();
-                } else {
+                float edgeWidth = Math.max(38f * displayDensity, getWidth() * 0.16f);
+                boolean isRightEdge = (startX >= (getWidth() - edgeWidth));
+
+                if (isRightEdge && prefs.isSingleFingerEdgeScroll()) {
+                    isEdgeScrolling = true;
                     isAwaitingDoubleTapDrag = false;
+                    cancelPendingSingleTap();
+                    haptics.click();
+                } else {
+                    isEdgeScrolling = false;
+                    long sinceLastTap = touchStartTime - lastTapTime;
+                    if (prefs.isDoubleTapDrag() && sinceLastTap <= DOUBLE_TAP_TIMEOUT_MS) {
+                        isAwaitingDoubleTapDrag = true;
+                        cancelPendingSingleTap();
+                    } else {
+                        isAwaitingDoubleTapDrag = false;
+                    }
                 }
+                invalidate();
                 break;
 
             case MotionEvent.ACTION_POINTER_DOWN:
                 if (pointerCount == 2 && prefs.isTwoFingerScroll()) {
                     isTwoFingerScrolling = true;
+                    isEdgeScrolling = false;
                     isAwaitingDoubleTapDrag = false;
+                    accumScrollDy = 0f;
+                    accumScrollDx = 0f;
                     cancelPendingSingleTap();
                     lastTwoFingerX = (event.getX(0) + event.getX(1)) / 2f;
                     lastTwoFingerY = (event.getY(0) + event.getY(1)) / 2f;
@@ -189,6 +264,26 @@ public class TouchpadSurfaceView extends View {
                 touchIndicatorY = event.getY(0);
                 invalidate();
 
+                // 1. Single-finger edge swipe up and down (slow, precise, 0ms delay)
+                if (isEdgeScrolling) {
+                    float currY = event.getY(0);
+                    float rawDy = currY - lastY;
+                    lastY = currY;
+
+                    float notchDist = MotionProcessor.getScrollNotchDistance(displayDensity, prefs);
+                    accumScrollDy += rawDy;
+
+                    if (Math.abs(accumScrollDy) >= notchDist) {
+                        int notches = (int) (accumScrollDy / notchDist);
+                        accumScrollDy -= notches * notchDist;
+                        int wheelDelta = prefs.isNaturalScroll() ? -notches : notches;
+                        dispatchMouse(MouseEventPacket.scroll(0, wheelDelta));
+                        haptics.click();
+                    }
+                    return true;
+                }
+
+                // 2. Two-finger swipe up and down (smooth, slow, calibrated precision)
                 if (pointerCount >= 2 && isTwoFingerScrolling) {
                     float midX = (event.getX(0) + event.getX(1)) / 2f;
                     float midY = (event.getY(0) + event.getY(1)) / 2f;
@@ -197,13 +292,33 @@ public class TouchpadSurfaceView extends View {
                     lastTwoFingerX = midX;
                     lastTwoFingerY = midY;
 
-                    MotionProcessor.MotionResult scroll = MotionProcessor.processScrollMotion(rawDx, rawDy, prefs);
-                    if (scroll.dx != 0 || scroll.dy != 0) {
-                        dispatchMouse(MouseEventPacket.scroll(scroll.dx, scroll.dy));
+                    float notchDist = MotionProcessor.getScrollNotchDistance(displayDensity, prefs);
+                    accumScrollDy += rawDy;
+                    accumScrollDx += rawDx;
+
+                    int notchY = 0;
+                    int notchX = 0;
+
+                    if (Math.abs(accumScrollDy) >= notchDist) {
+                        notchY = (int) (accumScrollDy / notchDist);
+                        accumScrollDy -= notchY * notchDist;
+                    }
+
+                    if (prefs.isHorizontalScroll() && Math.abs(accumScrollDx) >= notchDist * 1.25f) {
+                        notchX = (int) (accumScrollDx / (notchDist * 1.25f));
+                        accumScrollDx -= notchX * (notchDist * 1.25f);
+                    }
+
+                    if (notchY != 0 || notchX != 0) {
+                        int sendY = prefs.isNaturalScroll() ? -notchY : notchY;
+                        int sendX = notchX;
+                        dispatchMouse(MouseEventPacket.scroll(sendX, sendY));
+                        haptics.click();
                     }
                     return true;
                 }
 
+                // 3. Normal single-finger cursor glide
                 float currX = event.getX(0);
                 float currY = event.getY(0);
                 float rawDx = currX - lastX;
@@ -244,8 +359,16 @@ public class TouchpadSurfaceView extends View {
                 long duration = System.currentTimeMillis() - touchStartTime;
                 float distance = (float) Math.hypot(endX - startX, endY - startY);
 
+                if (isEdgeScrolling) {
+                    isEdgeScrolling = false;
+                    accumScrollDy = 0f;
+                    return true;
+                }
+
                 if (isTwoFingerScrolling) {
                     isTwoFingerScrolling = false;
+                    accumScrollDy = 0f;
+                    accumScrollDx = 0f;
                     return true;
                 }
 

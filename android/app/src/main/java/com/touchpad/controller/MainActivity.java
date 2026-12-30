@@ -341,6 +341,9 @@ public class MainActivity extends AppCompatActivity implements WebSocketManager.
         if (!ws.isConnected()) {
             ConnectionService.stop(this);
             onDisconnected("Bluetooth Disconnected");
+            if (bt.getHidState() == BluetoothController.HidState.ERROR) {
+                Toast.makeText(this, bt.getLastError(), Toast.LENGTH_LONG).show();
+            }
         }
     }
 

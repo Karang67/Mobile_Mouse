@@ -92,6 +92,8 @@ public class BluetoothController {
     private volatile boolean isHidRegistering = false;
     private volatile boolean isHidRegistered = false;
     private volatile boolean isConnected = false;
+    private volatile boolean connectionAttemptInFlight = false;
+    private volatile int rejectedAttemptCount = 0;
     private volatile boolean lastReportSuccess = false;
     private volatile String lastReportInfo = "None";
     private volatile String lastError = "None";
@@ -680,19 +682,33 @@ public class BluetoothController {
 
                 @Override
                 public void onConnectionStateChanged(BluetoothDevice device, int state) {
-                    logDiag("onConnectionStateChanged state=" + state + ", hasDevice=" + (device != null));
+                    logDiag("onConnectionStateChanged state=" + state + ", hasDevice=" + (device != null) + ", inFlight=" + connectionAttemptInFlight);
                     if (state == BluetoothProfile.STATE_CONNECTED) {
                         cancelAutoReconnect();
                         cancelConnectRetry();
                         userInitiatedDisconnect = false;
+                        connectionAttemptInFlight = false;
+                        rejectedAttemptCount = 0;
                         connectedDevice = device;
                         lastConnectedDevice = device;
                         isConnected = true;
                         updateHidState(HidState.DEVICE_CONNECTED, "Connected via Bluetooth HID.");
                         notifyConnected(device != null ? getSafeName(device) : "Host Device", true);
                     } else if (state == BluetoothProfile.STATE_DISCONNECTED) {
+                        boolean wasAttemptRejected = connectionAttemptInFlight && !isConnected;
                         boolean wasCurrent = (connectedDevice != null && device != null && device.equals(connectedDevice)) || isConnected;
-                        if (wasCurrent || connectedDevice == null) {
+                        connectionAttemptInFlight = false;
+                        if (wasAttemptRejected) {
+                            rejectedAttemptCount += 1;
+                            connectedDevice = null;
+                            isConnected = false;
+                            cancelAutoReconnect();
+                            cancelConnectRetry();
+                            String rejectMsg = "Laptop rejected Bluetooth HID connection (attempt " + rejectedAttemptCount
+                                    + "). Remove this phone in Windows Bluetooth settings, keep this app open, tap 'Make Phone Discoverable', and re-pair from Windows.";
+                            updateHidState(HidState.ERROR, rejectMsg);
+                            notifyDisconnected();
+                        } else if (wasCurrent || connectedDevice == null) {
                             connectedDevice = null;
                             isConnected = false;
                             updateHidState(HidState.DEVICE_DISCONNECTED, "Disconnected from laptop.");
@@ -702,6 +718,7 @@ public class BluetoothController {
                             }
                         }
                     } else if (state == BluetoothProfile.STATE_CONNECTING) {
+                        connectionAttemptInFlight = true;
                         updateHidState(HidState.DEVICE_CONNECTING, "Connecting to laptop...");
                     } else if (state == BluetoothProfile.STATE_DISCONNECTING) {
                         notifyStateChanged("Disconnecting...");
@@ -858,9 +875,10 @@ public class BluetoothController {
             }
 
             try {
-                Log.d(TAG, "Attempting hidDevice.connect to " + device.getName() + " [attempt " + attempt + "]");
+                Log.d(TAG, "Attempting hidDevice.connect to " + getSafeName(device) + " [attempt " + attempt + "]");
+                connectionAttemptInFlight = true;
                 boolean success = hidDevice.connect(device);
-                Log.d(TAG, "hidDevice.connect returned: " + success);
+                logDiag("hidDevice.connect returned: " + success + " (attempt " + attempt + ")");
 
                 if (success) {
                     notifyStateChanged("Connecting to " + (device.getName() != null ? device.getName() : "Host") + "...");

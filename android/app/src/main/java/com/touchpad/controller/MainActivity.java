@@ -63,9 +63,25 @@ public class MainActivity extends AppCompatActivity implements WebSocketManager.
         bt.setListener(this);
 
         checkPermissions();
+        if (bt.hasConnectPermission()) {
+            bt.initProfileProxy();
+        }
         initViews();
         setupNavigation();
         autoConnect();
+    }
+
+    @Override
+    public void onRequestPermissionsResult(int requestCode, @NonNull String[] permissions, @NonNull int[] grantResults) {
+        super.onRequestPermissionsResult(requestCode, permissions, grantResults);
+        if (requestCode == PERMISSION_REQ_CODE) {
+            if (bt != null && bt.hasConnectPermission()) {
+                Log.d(TAG, "Bluetooth permission granted; initializing HID profile proxy");
+                bt.initProfileProxy();
+            } else {
+                Toast.makeText(this, "Bluetooth permission is required for wireless mouse/keyboard mode.", Toast.LENGTH_LONG).show();
+            }
+        }
     }
 
     private void autoConnect() {
@@ -74,11 +90,6 @@ public class MainActivity extends AppCompatActivity implements WebSocketManager.
         String savedIp = prefs.getServerIp();
         if (savedIp != null && !savedIp.isEmpty() && !savedIp.equals("192.168.1.100")) {
             ws.connect(savedIp, prefs.getServerPort(), prefs.getServerPin());
-        } else {
-            // Try connecting to active host IP
-            prefs.setServerIp("10.78.29.39");
-            prefs.setServerPort(8765);
-            ws.connect("10.78.29.39", 8765, prefs.getServerPin());
         }
 
         NetworkDiscovery.discoverServers(this, new NetworkDiscovery.DiscoveryCallback() {
@@ -307,14 +318,22 @@ public class MainActivity extends AppCompatActivity implements WebSocketManager.
     // Bluetooth callbacks
     @Override
     public void onBluetoothConnected(String deviceName, boolean isHid) {
-        ConnectionService.start(this, "Bluetooth: " + (deviceName != null ? deviceName : "Mouse"));
+        if (bt.hasConnectPermission()) {
+            try {
+                ConnectionService.start(this, "Bluetooth: " + (deviceName != null ? deviceName : "Mouse"));
+            } catch (Exception e) {
+                Log.e(TAG, "Failed to start ConnectionService: " + e.getMessage());
+            }
+        }
         statusDot.setBackgroundTintList(ContextCompat.getColorStateList(this, R.color.accent_blue));
         statusText.setText("📶 " + (deviceName != null ? deviceName : "Bluetooth Mouse"));
         statusText.setTextColor(ContextCompat.getColor(this, R.color.accent_blue));
         btnConnectHeader.setText(R.string.disconnect);
         btnConnectHeader.setTextColor(ContextCompat.getColor(this, R.color.btn_danger));
         latencyText.setVisibility(View.GONE);
-        Toast.makeText(this, "Bluetooth HID Connected: " + deviceName, Toast.LENGTH_SHORT).show();
+        Toast.makeText(this, isHid
+                ? "Bluetooth HID Connected: " + deviceName
+                : "Bluetooth SPP Connected (requires receiver app): " + deviceName, Toast.LENGTH_SHORT).show();
     }
 
     @Override

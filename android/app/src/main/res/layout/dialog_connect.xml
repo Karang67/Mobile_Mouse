@@ -138,10 +138,21 @@
             android:layout_width="wrap_content"
             android:layout_height="wrap_content"
             android:layout_marginTop="4dp"
-            android:layout_marginBottom="10dp"
+            android:layout_marginBottom="6dp"
             android:text="Control another Phone, Tablet, PC, or TV as a direct Bluetooth Mouse &amp; Keyboard."
             android:textColor="@color/text_secondary"
             android:textSize="12sp" />
+
+        <TextView
+            android:id="@+id/tv_bt_hid_status"
+            android:layout_width="match_parent"
+            android:layout_height="wrap_content"
+            android:layout_marginBottom="10dp"
+            android:background="@drawable/bg_card"
+            android:padding="8dp"
+            android:text="HID Status: Checking..."
+            android:textColor="@color/text_secondary"
+            android:textSize="11sp" />
 
         <!-- Status & Current Connection banner -->
         <LinearLayout
@@ -246,6 +257,15 @@
                 android:layout_height="36dp"
                 android:text="⚙️ Open Android Bluetooth Settings"
                 android:textColor="@color/text_secondary"
+                android:textSize="11sp" />
+
+            <com.google.android.material.button.MaterialButton
+                android:id="@+id/btn_bt_diagnostics"
+                style="@style/Widget.MaterialComponents.Button.TextButton"
+                android:layout_width="match_parent"
+                android:layout_height="34dp"
+                android:text="🩺 View Bluetooth HID Diagnostics"
+                android:textColor="@color/accent_blue_light"
                 android:textSize="11sp" />
         </LinearLayout>
     </LinearLayout>

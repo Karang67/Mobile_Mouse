@@ -1,5 +1,6 @@
 package com.touchpad.controller.network;
 
+import android.Manifest;
 import android.annotation.SuppressLint;
 import android.bluetooth.BluetoothAdapter;
 import android.bluetooth.BluetoothDevice;
@@ -11,12 +12,14 @@ import android.content.BroadcastReceiver;
 import android.content.Context;
 import android.content.Intent;
 import android.content.IntentFilter;
+import android.content.pm.PackageManager;
 import android.os.Build;
 import android.os.Handler;
 import android.os.Looper;
+import android.os.PowerManager;
 import android.util.Log;
 
-import android.os.PowerManager;
+import androidx.core.content.ContextCompat;
 
 import com.google.gson.Gson;
 import com.touchpad.controller.model.KeyboardEventPacket;
@@ -30,6 +33,7 @@ import java.util.List;
 import java.util.Set;
 import java.util.UUID;
 import java.util.concurrent.CopyOnWriteArrayList;
+import java.util.concurrent.ExecutorService;
 import java.util.concurrent.Executors;
 
 @SuppressLint("MissingPermission")
@@ -52,6 +56,23 @@ public class BluetoothController {
         void onError(String message);
     }
 
+    public enum HidState {
+        BLUETOOTH_UNAVAILABLE,
+        BLUETOOTH_DISABLED,
+        PERMISSION_MISSING,
+        HID_UNSUPPORTED,
+        INITIALIZING,
+        PROFILE_CONNECTING,
+        PROFILE_READY,
+        HID_REGISTERING,
+        HID_REGISTERED,
+        DEVICE_PAIRING,
+        DEVICE_CONNECTING,
+        DEVICE_CONNECTED,
+        DEVICE_DISCONNECTED,
+        ERROR
+    }
+
     private final Context appContext;
     private final BluetoothAdapter bluetoothAdapter;
     private BluetoothHidDevice hidDevice;
@@ -63,10 +84,17 @@ public class BluetoothController {
     private final List<BluetoothListener> listeners = new CopyOnWriteArrayList<>();
     private final Handler mainHandler = new Handler(Looper.getMainLooper());
     private final Gson gson = new Gson();
+    private final ExecutorService hidCallbackExecutor = Executors.newSingleThreadExecutor();
+    private final ExecutorService hidIoExecutor = Executors.newSingleThreadExecutor();
     private Runnable connectRetryRunnable;
 
-    private boolean isHidRegistered = false;
-    private boolean isConnected = false;
+    private volatile HidState hidState = HidState.INITIALIZING;
+    private volatile boolean isHidRegistering = false;
+    private volatile boolean isHidRegistered = false;
+    private volatile boolean isConnected = false;
+    private volatile boolean lastReportSuccess = false;
+    private volatile String lastReportInfo = "None";
+    private volatile String lastError = "None";
     private byte currentMouseButtonMask = 0;
 
     private boolean autoReconnectEnabled = false;
@@ -166,8 +194,97 @@ public class BluetoothController {
     private BluetoothController(Context context) {
         this.appContext = context != null ? context.getApplicationContext() : null;
         bluetoothAdapter = BluetoothAdapter.getDefaultAdapter();
-        initProfileProxy();
+        logDiag("Controller initialized");
         registerBluetoothReceiver();
+        if (hasConnectPermission()) {
+            initProfileProxy();
+        } else {
+            updateHidState(HidState.PERMISSION_MISSING, "Bluetooth permission required before initializing HID mode.");
+        }
+    }
+
+    public boolean hasConnectPermission() {
+        if (Build.VERSION.SDK_INT < Build.VERSION_CODES.S) {
+            return true;
+        }
+        if (appContext == null) return false;
+        return ContextCompat.checkSelfPermission(appContext, Manifest.permission.BLUETOOTH_CONNECT)
+                == PackageManager.PERMISSION_GRANTED;
+    }
+
+    private void updateHidState(HidState newState, String message) {
+        this.hidState = newState;
+        if (newState == HidState.ERROR || newState == HidState.HID_UNSUPPORTED || newState == HidState.PERMISSION_MISSING) {
+            this.lastError = message != null ? message : newState.name();
+        }
+        logDiag("State -> " + newState + (message != null ? " | " + message : ""));
+        if (message != null) {
+            notifyStateChanged(message);
+        }
+    }
+
+    private void logDiag(String message) {
+        Log.i(TAG, "[HID][" + Build.MANUFACTURER + " " + Build.MODEL
+                + " | Android " + Build.VERSION.RELEASE + " (API " + Build.VERSION.SDK_INT + ")] " + message);
+    }
+
+    public HidState getHidState() {
+        return hidState;
+    }
+
+    public String getLastError() {
+        return lastError;
+    }
+
+    public String getHidStateDisplayText() {
+        switch (hidState) {
+            case BLUETOOTH_UNAVAILABLE:
+                return "Bluetooth hardware unavailable on this device.";
+            case BLUETOOTH_DISABLED:
+                return "Bluetooth is turned off. Enable Bluetooth to continue.";
+            case PERMISSION_MISSING:
+                return "Bluetooth permission missing. Grant Nearby Devices permission.";
+            case HID_UNSUPPORTED:
+                return "Your phone does not support Bluetooth HID mouse mode. Normal Bluetooth does not guarantee mouse-mode support.";
+            case INITIALIZING:
+            case PROFILE_CONNECTING:
+                return "Initializing Bluetooth HID profile...";
+            case PROFILE_READY:
+                return "HID profile ready (waiting for registration)...";
+            case HID_REGISTERING:
+                return "Registering Bluetooth HID mouse & keyboard...";
+            case HID_REGISTERED:
+                return "HID Ready — select a paired laptop or pair from PC Bluetooth settings.";
+            case DEVICE_PAIRING:
+                return "Pairing with laptop...";
+            case DEVICE_CONNECTING:
+                return "Connecting to laptop via Bluetooth HID...";
+            case DEVICE_CONNECTED:
+                return "Connected via Bluetooth HID.";
+            case DEVICE_DISCONNECTED:
+                return "Disconnected. Select a paired laptop to reconnect.";
+            case ERROR:
+            default:
+                return lastError != null && !"None".equals(lastError) ? lastError : "Bluetooth HID error.";
+        }
+    }
+
+    public String getDiagnosticsSummary() {
+        StringBuilder sb = new StringBuilder();
+        sb.append("Device: ").append(Build.MANUFACTURER).append(" ").append(Build.MODEL).append("\n");
+        sb.append("Android: ").append(Build.VERSION.RELEASE).append(" (API ").append(Build.VERSION.SDK_INT).append(")\n");
+        sb.append("Bluetooth Available: ").append(isBluetoothSupported() ? "Yes" : "No").append("\n");
+        sb.append("Bluetooth Enabled: ").append(isBluetoothEnabled() ? "Yes" : "No").append("\n");
+        sb.append("Permission Granted: ").append(hasConnectPermission() ? "Yes" : "No").append("\n");
+        sb.append("HID API (Android 9+): ").append(Build.VERSION.SDK_INT >= Build.VERSION_CODES.P ? "Yes" : "No").append("\n");
+        sb.append("HID Profile Proxy: ").append(hidDevice != null ? "Ready" : "Unavailable").append("\n");
+        sb.append("HID Registered: ").append(isHidRegistered ? "Yes" : "No").append("\n");
+        sb.append("Paired Devices: ").append(getPairedDevices().size()).append("\n");
+        sb.append("Connected: ").append(isConnected ? "Yes" : "No").append("\n");
+        sb.append("State: ").append(hidState.name()).append("\n");
+        sb.append("Last Report: ").append(lastReportInfo).append(" (ok=").append(lastReportSuccess).append(")\n");
+        sb.append("Last Error: ").append(lastError);
+        return sb.toString();
     }
 
     public static synchronized BluetoothController getInstance(Context context) {
@@ -247,8 +364,13 @@ public class BluetoothController {
 
     public String getConnectedDeviceName() {
         if (connectedDevice != null) {
-            String name = connectedDevice.getName();
-            return (name != null && !name.trim().isEmpty()) ? name : connectedDevice.getAddress();
+            try {
+                if (hasConnectPermission()) {
+                    String name = connectedDevice.getName();
+                    if (name != null && !name.trim().isEmpty()) return name;
+                }
+            } catch (SecurityException ignored) {}
+            return "Connected Host";
         }
         return null;
     }
@@ -270,36 +392,69 @@ public class BluetoothController {
     }
 
     public void initProfileProxy() {
-        if (bluetoothAdapter == null || !bluetoothAdapter.isEnabled() || Build.VERSION.SDK_INT < Build.VERSION_CODES.P) return;
+        if (bluetoothAdapter == null) {
+            updateHidState(HidState.BLUETOOTH_UNAVAILABLE, "Bluetooth is not available on this device.");
+            return;
+        }
+        if (!bluetoothAdapter.isEnabled()) {
+            updateHidState(HidState.BLUETOOTH_DISABLED, "Turn on Bluetooth to use wireless mouse mode.");
+            return;
+        }
+        if (Build.VERSION.SDK_INT < Build.VERSION_CODES.P) {
+            updateHidState(HidState.HID_UNSUPPORTED, "Bluetooth HID mouse functionality requires Android 9.0 or newer.");
+            return;
+        }
+        if (!hasConnectPermission()) {
+            updateHidState(HidState.PERMISSION_MISSING, "Bluetooth permission is required. Please allow Nearby Devices permission.");
+            return;
+        }
         if (hidDevice != null) {
-            if (!isHidRegistered) {
+            if (!isHidRegistered && !isHidRegistering) {
                 registerHidApp();
             }
             return;
         }
 
+        updateHidState(HidState.PROFILE_CONNECTING, "Initializing Bluetooth HID profile...");
         try {
-            bluetoothAdapter.getProfileProxy(appContext, new BluetoothProfile.ServiceListener() {
+            boolean requested = bluetoothAdapter.getProfileProxy(appContext, new BluetoothProfile.ServiceListener() {
                 @Override
                 public void onServiceConnected(int profile, BluetoothProfile proxy) {
                     if (profile == BluetoothProfile.HID_DEVICE) {
-                        hidDevice = (BluetoothHidDevice) proxy;
-                        Log.d(TAG, "HID Device Profile Proxy connected");
-                        registerHidApp();
+                        if (proxy instanceof BluetoothHidDevice) {
+                            hidDevice = (BluetoothHidDevice) proxy;
+                            updateHidState(HidState.PROFILE_READY, "HID profile ready.");
+                            registerHidApp();
+                        } else {
+                            updateHidState(HidState.HID_UNSUPPORTED,
+                                    "Your phone does not currently support Bluetooth HID peripheral functionality. Normal Bluetooth connectivity does not guarantee mouse-mode support.");
+                        }
                     }
                 }
 
                 @Override
                 public void onServiceDisconnected(int profile) {
                     if (profile == BluetoothProfile.HID_DEVICE) {
-                        Log.d(TAG, "HID Device Profile Proxy disconnected");
                         hidDevice = null;
                         isHidRegistered = false;
+                        isHidRegistering = false;
+                        isConnected = false;
+                        connectedDevice = null;
+                        updateHidState(HidState.DEVICE_DISCONNECTED, "Bluetooth HID profile disconnected.");
+                        notifyDisconnected();
                     }
                 }
             }, BluetoothProfile.HID_DEVICE);
+
+            logDiag("getProfileProxy(HID_DEVICE) returned: " + requested);
+            if (!requested) {
+                updateHidState(HidState.HID_UNSUPPORTED,
+                        "Your phone does not currently support Bluetooth HID peripheral functionality. Normal Bluetooth connectivity does not guarantee mouse-mode support.");
+            }
+        } catch (SecurityException se) {
+            updateHidState(HidState.PERMISSION_MISSING, "Bluetooth permission denied: " + se.getMessage());
         } catch (Exception e) {
-            Log.e(TAG, "Error getting profile proxy: " + e.getMessage());
+            updateHidState(HidState.ERROR, "Unable to initialize Bluetooth HID profile: " + e.getMessage());
         }
     }
 
@@ -459,17 +614,28 @@ public class BluetoothController {
 
     public List<BluetoothDevice> getPairedDevices() {
         List<BluetoothDevice> list = new ArrayList<>();
-        if (bluetoothAdapter != null) {
-            Set<BluetoothDevice> bonded = bluetoothAdapter.getBondedDevices();
-            if (bonded != null) {
-                list.addAll(bonded);
+        if (bluetoothAdapter != null && hasConnectPermission()) {
+            try {
+                Set<BluetoothDevice> bonded = bluetoothAdapter.getBondedDevices();
+                if (bonded != null) {
+                    list.addAll(bonded);
+                }
+            } catch (SecurityException se) {
+                updateHidState(HidState.PERMISSION_MISSING, "Bluetooth permission denied when reading paired devices.");
             }
         }
         return list;
     }
 
     private void registerHidApp() {
-        if (hidDevice == null || isHidRegistered || Build.VERSION.SDK_INT < Build.VERSION_CODES.P) return;
+        if (hidDevice == null || isHidRegistered || isHidRegistering || Build.VERSION.SDK_INT < Build.VERSION_CODES.P) return;
+        if (!hasConnectPermission()) {
+            updateHidState(HidState.PERMISSION_MISSING, "Bluetooth permission missing. Grant Nearby Devices permission.");
+            return;
+        }
+
+        isHidRegistering = true;
+        updateHidState(HidState.HID_REGISTERING, "Registering Bluetooth HID device...");
 
         BluetoothHidDeviceAppSdpSettings sdp = new BluetoothHidDeviceAppSdpSettings(
                 "Touchpad Remote",
@@ -480,16 +646,17 @@ public class BluetoothController {
         );
 
         try {
-            boolean regSuccess = hidDevice.registerApp(sdp, null, null, Executors.newSingleThreadExecutor(), new BluetoothHidDevice.Callback() {
+            boolean regSuccess = hidDevice.registerApp(sdp, null, null, hidCallbackExecutor, new BluetoothHidDevice.Callback() {
                 @Override
                 public void onAppStatusChanged(BluetoothDevice pluggedDevice, boolean registered) {
+                    isHidRegistering = false;
                     isHidRegistered = registered;
-                    Log.d(TAG, "HID App registered: " + registered + ", pluggedDevice: " + pluggedDevice);
+                    logDiag("onAppStatusChanged registered=" + registered + ", pluggedDevice=" + (pluggedDevice != null ? "present" : "null"));
                     if (registered) {
+                        updateHidState(HidState.HID_REGISTERED, "HID registered. Ready to connect.");
                         BluetoothDevice pending = pendingConnectDevice;
                         pendingConnectDevice = null;
                         if (pending != null && !isConnected) {
-                            Log.d(TAG, "Registration ready; executing pending connect to " + pending.getName());
                             mainHandler.postDelayed(() -> doConnect(pending, 1), 300);
                         } else if (pluggedDevice != null) {
                             cancelAutoReconnect();
@@ -497,14 +664,23 @@ public class BluetoothController {
                             connectedDevice = pluggedDevice;
                             lastConnectedDevice = pluggedDevice;
                             isConnected = true;
-                            notifyConnected(pluggedDevice.getName(), true);
+                            updateHidState(HidState.DEVICE_CONNECTED, "Connected via Bluetooth HID.");
+                            notifyConnected(getSafeName(pluggedDevice), true);
+                        }
+                    } else {
+                        boolean wasConnected = isConnected;
+                        isConnected = false;
+                        connectedDevice = null;
+                        updateHidState(HidState.PROFILE_READY, "HID registration was cleared by system.");
+                        if (wasConnected) {
+                            notifyDisconnected();
                         }
                     }
                 }
 
                 @Override
                 public void onConnectionStateChanged(BluetoothDevice device, int state) {
-                    Log.d(TAG, "onConnectionStateChanged device=" + (device != null ? device.getName() : "null") + " state=" + state);
+                    logDiag("onConnectionStateChanged state=" + state + ", hasDevice=" + (device != null));
                     if (state == BluetoothProfile.STATE_CONNECTED) {
                         cancelAutoReconnect();
                         cancelConnectRetry();
@@ -512,19 +688,21 @@ public class BluetoothController {
                         connectedDevice = device;
                         lastConnectedDevice = device;
                         isConnected = true;
-                        notifyConnected(device != null ? device.getName() : "Host Device", true);
+                        updateHidState(HidState.DEVICE_CONNECTED, "Connected via Bluetooth HID.");
+                        notifyConnected(device != null ? getSafeName(device) : "Host Device", true);
                     } else if (state == BluetoothProfile.STATE_DISCONNECTED) {
                         boolean wasCurrent = (connectedDevice != null && device != null && device.equals(connectedDevice)) || isConnected;
                         if (wasCurrent || connectedDevice == null) {
                             connectedDevice = null;
                             isConnected = false;
+                            updateHidState(HidState.DEVICE_DISCONNECTED, "Disconnected from laptop.");
                             notifyDisconnected();
                             if (!userInitiatedDisconnect) {
                                 handleAutoReconnect();
                             }
                         }
                     } else if (state == BluetoothProfile.STATE_CONNECTING) {
-                        notifyStateChanged("Connecting...");
+                        updateHidState(HidState.DEVICE_CONNECTING, "Connecting to laptop...");
                     } else if (state == BluetoothProfile.STATE_DISCONNECTING) {
                         notifyStateChanged("Disconnecting...");
                     }
@@ -566,10 +744,32 @@ public class BluetoothController {
                     disconnect(false);
                 }
             });
-            Log.d(TAG, "registerApp call returned: " + regSuccess);
+            logDiag("registerApp call returned: " + regSuccess);
+            if (!regSuccess) {
+                isHidRegistering = false;
+                updateHidState(HidState.ERROR,
+                        "Unable to register the Bluetooth HID device. Check device compatibility and Bluetooth permissions.");
+            }
+        } catch (SecurityException se) {
+            isHidRegistering = false;
+            updateHidState(HidState.PERMISSION_MISSING, "Bluetooth permission denied while registering HID device.");
         } catch (Exception e) {
+            isHidRegistering = false;
+            updateHidState(HidState.ERROR,
+                    "Unable to register the Bluetooth HID device. Check device compatibility and Bluetooth permissions.");
             Log.e(TAG, "registerApp error: " + e.getMessage());
         }
+    }
+
+    private String getSafeName(BluetoothDevice device) {
+        if (device == null) return "Host Device";
+        try {
+            if (hasConnectPermission()) {
+                String name = device.getName();
+                if (name != null && !name.trim().isEmpty()) return name;
+            }
+        } catch (SecurityException ignored) {}
+        return "Bluetooth Host";
     }
 
     private void cancelConnectRetry() {
@@ -767,9 +967,15 @@ public class BluetoothController {
             byte wheel = 0;
 
             if ("move".equals(type)) {
-                dx = (byte) Math.max(-127, Math.min(127, packet.getDx() != null ? packet.getDx() : 0));
-                dy = (byte) Math.max(-127, Math.min(127, packet.getDy() != null ? packet.getDy() : 0));
-                sendHidMouseReport(currentMouseButtonMask, dx, dy, (byte) 0);
+                int remainingDx = packet.getDx() != null ? packet.getDx() : 0;
+                int remainingDy = packet.getDy() != null ? packet.getDy() : 0;
+                while (remainingDx != 0 || remainingDy != 0) {
+                    byte stepX = (byte) Math.max(-127, Math.min(127, remainingDx));
+                    byte stepY = (byte) Math.max(-127, Math.min(127, remainingDy));
+                    sendHidMouseReport(currentMouseButtonMask, stepX, stepY, (byte) 0);
+                    remainingDx -= stepX;
+                    remainingDy -= stepY;
+                }
             } else if ("click".equals(type)) {
                 byte mask = getButtonMask(packet.getButton());
                 sendHidMouseReport(mask, (byte) 0, (byte) 0, (byte) 0);
@@ -896,26 +1102,62 @@ public class BluetoothController {
         }
     }
 
-    private void sendHidMouseReport(byte buttons, byte dx, byte dy, byte wheel) {
-        if (hidDevice != null && connectedDevice != null && Build.VERSION.SDK_INT >= Build.VERSION_CODES.P) {
+    private boolean sendHidMouseReport(byte buttons, byte dx, byte dy, byte wheel) {
+        if (hidDevice != null && connectedDevice != null && isConnected && Build.VERSION.SDK_INT >= Build.VERSION_CODES.P) {
             byte[] report = new byte[]{buttons, dx, dy, wheel};
-            hidDevice.sendReport(connectedDevice, 1, report);
+            try {
+                boolean sent = hidDevice.sendReport(connectedDevice, 1, report);
+                recordReportResult(1, report.length, sent);
+                return sent;
+            } catch (Exception e) {
+                recordReportFailure(1, report.length, e.getMessage());
+            }
         }
+        return false;
     }
 
-    private void sendHidKeyboardReport(byte modifier, byte keyCode) {
-        if (hidDevice != null && connectedDevice != null && Build.VERSION.SDK_INT >= Build.VERSION_CODES.P) {
+    private boolean sendHidKeyboardReport(byte modifier, byte keyCode) {
+        if (hidDevice != null && connectedDevice != null && isConnected && Build.VERSION.SDK_INT >= Build.VERSION_CODES.P) {
             byte[] report = new byte[]{modifier, 0, keyCode, 0, 0, 0, 0, 0};
-            hidDevice.sendReport(connectedDevice, 2, report);
+            try {
+                boolean sent = hidDevice.sendReport(connectedDevice, 2, report);
+                recordReportResult(2, report.length, sent);
+                return sent;
+            } catch (Exception e) {
+                recordReportFailure(2, report.length, e.getMessage());
+            }
         }
+        return false;
     }
 
     private boolean sendHidConsumerReport(byte low, byte high) {
-        if (hidDevice != null && connectedDevice != null && Build.VERSION.SDK_INT >= Build.VERSION_CODES.P) {
+        if (hidDevice != null && connectedDevice != null && isConnected && Build.VERSION.SDK_INT >= Build.VERSION_CODES.P) {
             byte[] report = new byte[]{low, high};
-            return hidDevice.sendReport(connectedDevice, 3, report);
+            try {
+                boolean sent = hidDevice.sendReport(connectedDevice, 3, report);
+                recordReportResult(3, report.length, sent);
+                return sent;
+            } catch (Exception e) {
+                recordReportFailure(3, report.length, e.getMessage());
+            }
         }
         return false;
+    }
+
+    private void recordReportResult(int reportId, int length, boolean sent) {
+        this.lastReportSuccess = sent;
+        this.lastReportInfo = "ID=" + reportId + " len=" + length;
+        if (!sent) {
+            this.lastError = "The Bluetooth HID connection is active, but input reports could not be delivered (report ID " + reportId + ").";
+            logDiag("sendReport FAILED ID=" + reportId + " len=" + length);
+        }
+    }
+
+    private void recordReportFailure(int reportId, int length, String err) {
+        this.lastReportSuccess = false;
+        this.lastReportInfo = "ID=" + reportId + " len=" + length;
+        this.lastError = "sendReport error (ID " + reportId + "): " + err;
+        logDiag(this.lastError);
     }
 
     private void sendHidKeyTap(String key) {
@@ -949,7 +1191,7 @@ public class BluetoothController {
 
     private void sendHidTypeText(String text) {
         if (text == null || text.isEmpty()) return;
-        Executors.newSingleThreadExecutor().execute(() -> {
+        hidIoExecutor.execute(() -> {
             for (int i = 0; i < text.length(); i++) {
                 char c = text.charAt(i);
                 byte[] hid = charToHid(c);
@@ -965,7 +1207,7 @@ public class BluetoothController {
 
     public void unlockLaptop(String pin, Runnable onDone) {
         if (!isConnected) return;
-        Executors.newSingleThreadExecutor().execute(() -> {
+        hidIoExecutor.execute(() -> {
             try {
                 // 1. Wake screen / dismiss lock screen image
                 sendHidKeyTap("space");

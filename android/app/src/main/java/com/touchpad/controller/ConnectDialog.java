@@ -170,11 +170,13 @@ public class ConnectDialog extends Dialog {
 
     private LinearLayout layoutBtStatusBanner;
     private TextView tvBtCurrentConnected;
+    private TextView tvBtHidStatus;
     private MaterialButton btnDisconnectActiveBt;
     private MaterialButton btnRefreshBtDevices;
     private TextView tvNoBtDevices;
     private MaterialButton btnMakeDiscoverable;
     private MaterialButton btnOpenBtSettings;
+    private MaterialButton btnBtDiagnostics;
 
     private void setupBluetoothPanel() {
         rvBtDevices.setLayoutManager(new LinearLayoutManager(getContext()));
@@ -182,11 +184,13 @@ public class ConnectDialog extends Dialog {
 
         layoutBtStatusBanner = findViewById(R.id.layout_bt_status_banner);
         tvBtCurrentConnected = findViewById(R.id.tv_bt_current_connected);
+        tvBtHidStatus = findViewById(R.id.tv_bt_hid_status);
         btnDisconnectActiveBt = findViewById(R.id.btn_disconnect_active_bt);
         btnRefreshBtDevices = findViewById(R.id.btn_refresh_bt_devices);
         tvNoBtDevices = findViewById(R.id.tv_no_bt_devices);
         btnMakeDiscoverable = findViewById(R.id.btn_make_discoverable);
         btnOpenBtSettings = findViewById(R.id.btn_open_bt_settings);
+        btnBtDiagnostics = findViewById(R.id.btn_bt_diagnostics);
 
         BluetoothController.BluetoothListener dialogBtListener = new BluetoothController.BluetoothListener() {
             @Override
@@ -234,6 +238,19 @@ public class ConnectDialog extends Dialog {
             btnOpenBtSettings.setOnClickListener(v -> bt.openBluetoothSettings(getContext()));
         }
 
+        if (btnBtDiagnostics != null) {
+            btnBtDiagnostics.setOnClickListener(v -> {
+                new androidx.appcompat.app.AlertDialog.Builder(getContext())
+                        .setTitle("Bluetooth HID Diagnostics")
+                        .setMessage(bt.getDiagnosticsSummary())
+                        .setPositiveButton("OK", null)
+                        .setNeutralButton("Reset HID", (d, w) -> {
+                            bt.forceResetHidRegistration(this::refreshBtDevices);
+                        })
+                        .show();
+            });
+        }
+
         if (btnDisconnectActiveBt != null) {
             btnDisconnectActiveBt.setOnClickListener(v -> {
                 bt.disconnect();
@@ -248,7 +265,13 @@ public class ConnectDialog extends Dialog {
 
     private void refreshBtDevices() {
         BluetoothController bt = BluetoothController.getInstance(getContext());
-        bt.initProfileProxy();
+        if (bt.hasConnectPermission()) {
+            bt.initProfileProxy();
+        }
+
+        if (tvBtHidStatus != null) {
+            tvBtHidStatus.setText("HID Status: " + bt.getHidStateDisplayText());
+        }
 
         if (layoutBtStatusBanner != null && tvBtCurrentConnected != null) {
             if (bt.isConnected()) {
